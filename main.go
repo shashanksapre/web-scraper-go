@@ -62,9 +62,7 @@ func main() {
 		showUsage()
 	}
 
-	pages := make(map[string]internal.PageData)
-
-	crawler := internal.NewCrawler(baseURL, pages, maxConcurrency, maxPages)
+	crawler := internal.NewCrawler(baseURL, maxConcurrency, maxPages)
 
 	start := time.Now()
 
