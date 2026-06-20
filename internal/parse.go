@@ -26,6 +26,7 @@ type Crawler struct {
 	mu                 *sync.Mutex
 	concurrencyControl chan struct{}
 	Wg                 *sync.WaitGroup
+	maxPages           int
 }
 
 func normalizeURL(urlString string) (string, error) {
@@ -212,6 +213,14 @@ func (crwlr *Crawler) CrawlPage(rawCurrentURL string) {
 		crwlr.Wg.Done()
 	}()
 
+	crwlr.mu.Lock()
+	pagesCount := len(crwlr.Pages)
+	crwlr.mu.Unlock()
+
+	if pagesCount >= crwlr.maxPages {
+		return
+	}
+
 	currentURL, err := url.Parse(rawCurrentURL)
 
 	if err != nil {
@@ -257,18 +266,13 @@ func (crwlr *Crawler) CrawlPage(rawCurrentURL string) {
 	}
 }
 
-func NewCrawler(rawBaseURL string, pages map[string]PageData, size int) (*Crawler, error) {
-	baseURL, err := url.Parse(rawBaseURL)
-
-	if err != nil {
-		return nil, err
-	}
-
+func NewCrawler(baseURL *url.URL, pages map[string]PageData, concurrencyLimit int, pagesLimit int) *Crawler {
 	return &Crawler{
 		BaseURL:            baseURL,
 		Pages:              pages,
 		mu:                 &sync.Mutex{},
-		concurrencyControl: make(chan struct{}, size),
+		concurrencyControl: make(chan struct{}, concurrencyLimit),
 		Wg:                 &sync.WaitGroup{},
-	}, nil
+		maxPages:           pagesLimit,
+	}
 }

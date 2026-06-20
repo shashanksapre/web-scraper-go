@@ -4,13 +4,15 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/shashanksapre/web-scraper-go/internal"
 )
 
-func SetLogging(enabled bool) {
+func setLogging(enabled bool) {
 	if enabled {
 		log.SetOutput(os.Stderr)
 	} else {
@@ -18,20 +20,51 @@ func SetLogging(enabled bool) {
 	}
 }
 
+func showUsage() {
+	fmt.Println("Usage: ./build/crawler <base_url> <max_concurrency> <max_pages>")
+}
+
 func main() {
-	SetLogging(false)
+	setLogging(true)
 
 	argsWithoutProg := os.Args[1:]
 
 	if len(argsWithoutProg) == 0 {
 		fmt.Println("no website provided")
+		showUsage()
 		os.Exit(1)
 	}
 
-	if len(argsWithoutProg) > 1 {
+	if len(argsWithoutProg) > 3 {
 		fmt.Println("too many arguments provided")
+		showUsage()
 		os.Exit(1)
 	}
+
+	baseURL, err := url.Parse(argsWithoutProg[0])
+
+	if err != nil {
+		fmt.Println("base_url should be a valid URL")
+		showUsage()
+	}
+
+	maxConcurrency, err := strconv.Atoi(argsWithoutProg[1])
+
+	if err != nil {
+		fmt.Println("max_concurrency should be an integer")
+		showUsage()
+	}
+
+	maxPages, err := strconv.Atoi(argsWithoutProg[2])
+
+	if err != nil {
+		fmt.Println("max_pages should be an integer")
+		showUsage()
+	}
+
+	pages := make(map[string]internal.PageData)
+
+	crawler := internal.NewCrawler(baseURL, pages, maxConcurrency, maxPages)
 
 	start := time.Now()
 
@@ -40,20 +73,10 @@ func main() {
 		fmt.Printf("Time taken: %s\n", elapsed)
 	}()
 
-	baseURL := argsWithoutProg[0]
-
-	pages := make(map[string]internal.PageData)
-
-	crawler, err := internal.NewCrawler(baseURL, pages, 10)
-
-	if err != nil {
-		fmt.Printf("Error: parsing url failed. %v\n", err)
-	}
-
 	fmt.Printf("starting crawl of: %s\n", baseURL)
 
 	crawler.Wg.Add(1)
-	go crawler.CrawlPage(baseURL)
+	go crawler.CrawlPage(argsWithoutProg[0])
 	crawler.Wg.Wait()
 
 	for key, value := range crawler.Pages {
