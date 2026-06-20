@@ -22,11 +22,13 @@ func main() {
 
 	fmt.Printf("starting crawl of: %s\n", argsWithoutProg[0])
 
-	html, err := internal.GetHTML(argsWithoutProg[0])
+	pages := make(map[string]int)
 
-	if err != nil {
-		fmt.Printf("Error: %v", err)
+	internal.CrawlPage(argsWithoutProg[0], argsWithoutProg[0], pages)
+
+	fmt.Printf("finished crawling.\n")
+
+	for key, value := range pages {
+		fmt.Printf("%s: %d\n", key, value)
 	}
-
-	println(html)
 }

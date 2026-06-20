@@ -2,6 +2,7 @@ package internal
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -81,10 +82,10 @@ func getURLsFromHTML(htmlBody string, baseURL *url.URL) ([]string, error) {
 		link, ok := s.Attr("href")
 
 		if ok {
-			if strings.HasPrefix(link, "/") {
-				urls = append(urls, baseURL.String()+link)
-			} else {
-				urls = append(urls, link)
+			resolvedURL, err := baseURL.Parse(link)
+
+			if err == nil {
+				urls = append(urls, resolvedURL.String())
 			}
 		}
 	})
@@ -110,10 +111,10 @@ func getImagesFromHTML(htmlBody string, baseURL *url.URL) ([]string, error) {
 		link, ok := s.Attr("src")
 
 		if ok {
-			if strings.HasPrefix(link, "/") {
-				imageURLs = append(imageURLs, baseURL.String()+link)
-			} else {
-				imageURLs = append(imageURLs, link)
+			resolvedURL, err := baseURL.Parse(link)
+
+			if err == nil {
+				imageURLs = append(imageURLs, resolvedURL.String())
 			}
 		}
 	})
@@ -150,7 +151,7 @@ func extractPageData(html, pageURL string) PageData {
 	return page
 }
 
-func GetHTML(rawURL string) (string, error) {
+func getHTML(rawURL string) (string, error) {
 	req, err := http.NewRequest("GET", rawURL, nil)
 
 	if err != nil {
@@ -169,7 +170,7 @@ func GetHTML(rawURL string) (string, error) {
 		return "", errors.New("Non-success status code received")
 	}
 
-	if res.Header.Get("content-type") != "text/html" {
+	if !strings.HasPrefix(res.Header.Get("content-type"), "text/html") {
 		return "", errors.New("Non-html content received")
 	}
 
@@ -180,4 +181,65 @@ func GetHTML(rawURL string) (string, error) {
 	}
 
 	return string(data), nil
+}
+
+func CrawlPage(rawBaseURL, rawCurrentURL string, pages map[string]int) {
+	baseURL, err := url.Parse(rawBaseURL)
+
+	if err != nil {
+		fmt.Printf("Error: parsing baseURL failed, %v\n", err)
+		return
+	}
+
+	currentURL, err := url.Parse(rawCurrentURL)
+
+	if err != nil {
+		fmt.Printf("Error: parsing currentURL failed, %v\n", err)
+		return
+	}
+
+	if baseURL.Host != currentURL.Host {
+		fmt.Printf("base and current are not on same domain (%s), skipping.\n", baseURL.Host)
+		return
+	}
+
+	normalizedCurrentURl, err := normalizeURL(rawCurrentURL)
+
+	if err != nil {
+		fmt.Printf("Error: normalising currentURL failed, %v\n", err)
+		return
+	}
+
+	fmt.Printf("moving to %s.\n", rawCurrentURL)
+
+	_, ok := pages[normalizedCurrentURl]
+
+	if ok {
+		pages[normalizedCurrentURl]++
+		return
+	} else {
+		pages[normalizedCurrentURl] = 1
+	}
+
+	html, err := getHTML(rawCurrentURL)
+
+	if err != nil {
+		fmt.Printf("Error: parsing html from currentURL failed, %v\n", err)
+		return
+	}
+
+	fmt.Printf("retrieved html from %s\n", rawCurrentURL)
+
+	links, err := getURLsFromHTML(html, currentURL)
+
+	fmt.Printf("retrieved links from currentURL. %v\n", links)
+
+	if err != nil {
+		fmt.Printf("Error: getting URLs from currentURL failed, %v\n", err)
+		return
+	}
+
+	for _, link := range links {
+		CrawlPage(rawBaseURL, link, pages)
+	}
 }
