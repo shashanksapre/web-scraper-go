@@ -2,11 +2,12 @@ package internal
 
 import (
 	"errors"
-	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 
 	"github.com/PuerkitoBio/goquery"
 )
@@ -17,6 +18,14 @@ type PageData struct {
 	FirstParagraph string
 	OutgoingLinks  []string
 	ImageURLs      []string
+}
+
+type Crawler struct {
+	Pages              map[string]PageData
+	BaseURL            *url.URL
+	mu                 *sync.Mutex
+	concurrencyControl chan struct{}
+	Wg                 *sync.WaitGroup
 }
 
 func normalizeURL(urlString string) (string, error) {
@@ -183,63 +192,83 @@ func getHTML(rawURL string) (string, error) {
 	return string(data), nil
 }
 
-func CrawlPage(rawBaseURL, rawCurrentURL string, pages map[string]int) {
-	baseURL, err := url.Parse(rawBaseURL)
+func (crwlr *Crawler) addPageVisit(normalizedURL string) (isFirst bool) {
+	crwlr.mu.Lock()
+	defer crwlr.mu.Unlock()
+	_, ok := crwlr.Pages[normalizedURL]
 
-	if err != nil {
-		fmt.Printf("Error: parsing baseURL failed, %v\n", err)
-		return
+	if ok {
+		return false
+	} else {
+		crwlr.Pages[normalizedURL] = PageData{}
+		return true
 	}
+}
+
+func (crwlr *Crawler) CrawlPage(rawCurrentURL string) {
+	crwlr.concurrencyControl <- struct{}{}
+	defer func() {
+		<-crwlr.concurrencyControl
+		crwlr.Wg.Done()
+	}()
 
 	currentURL, err := url.Parse(rawCurrentURL)
 
 	if err != nil {
-		fmt.Printf("Error: parsing currentURL failed, %v\n", err)
+		log.Printf("Error: parsing currentURL failed, %v\n", err)
 		return
 	}
 
-	if baseURL.Host != currentURL.Host {
-		fmt.Printf("base and current are not on same domain (%s), skipping.\n", baseURL.Host)
+	if crwlr.BaseURL.Host != currentURL.Host {
+		log.Printf("base and current are not on same domain (%s), skipping.\n", crwlr.BaseURL.Host)
 		return
 	}
 
 	normalizedCurrentURl, err := normalizeURL(rawCurrentURL)
 
 	if err != nil {
-		fmt.Printf("Error: normalising currentURL failed, %v\n", err)
+		log.Printf("Error: normalising currentURL failed, %v\n", err)
 		return
 	}
 
-	fmt.Printf("moving to %s.\n", rawCurrentURL)
+	log.Printf("moving to %s.\n", rawCurrentURL)
 
-	_, ok := pages[normalizedCurrentURl]
+	isFirst := crwlr.addPageVisit(normalizedCurrentURl)
 
-	if ok {
-		pages[normalizedCurrentURl]++
-		return
+	if isFirst {
+		html, err := getHTML(rawCurrentURL)
+
+		if err != nil {
+			log.Printf("Error: parsing html from currentURL failed, %v\n", err)
+			return
+		}
+
+		page := extractPageData(html, rawCurrentURL)
+		crwlr.mu.Lock()
+		crwlr.Pages[normalizedCurrentURl] = page
+		crwlr.mu.Unlock()
+
+		for _, link := range page.OutgoingLinks {
+			crwlr.Wg.Add(1)
+			go crwlr.CrawlPage(link)
+		}
 	} else {
-		pages[normalizedCurrentURl] = 1
-	}
-
-	html, err := getHTML(rawCurrentURL)
-
-	if err != nil {
-		fmt.Printf("Error: parsing html from currentURL failed, %v\n", err)
 		return
 	}
+}
 
-	fmt.Printf("retrieved html from %s\n", rawCurrentURL)
-
-	links, err := getURLsFromHTML(html, currentURL)
-
-	fmt.Printf("retrieved links from currentURL. %v\n", links)
+func NewCrawler(rawBaseURL string, pages map[string]PageData, size int) (*Crawler, error) {
+	baseURL, err := url.Parse(rawBaseURL)
 
 	if err != nil {
-		fmt.Printf("Error: getting URLs from currentURL failed, %v\n", err)
-		return
+		return nil, err
 	}
 
-	for _, link := range links {
-		CrawlPage(rawBaseURL, link, pages)
-	}
+	return &Crawler{
+		BaseURL:            baseURL,
+		Pages:              pages,
+		mu:                 &sync.Mutex{},
+		concurrencyControl: make(chan struct{}, size),
+		Wg:                 &sync.WaitGroup{},
+	}, nil
 }
