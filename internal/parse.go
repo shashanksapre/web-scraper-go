@@ -7,6 +7,14 @@ import (
 	"github.com/PuerkitoBio/goquery"
 )
 
+type PageData struct {
+	URL            string
+	Heading        string
+	FirstParagraph string
+	OutgoingLinks  []string
+	ImageURLs      []string
+}
+
 func normalizeURL(urlString string) (string, error) {
 	parsedURL, err := url.Parse(urlString)
 
@@ -46,12 +54,9 @@ func getFirstParagraphFromHTML(html string) string {
 	mainSelection := document.Find("main")
 
 	if mainSelection.Length() != 0 {
-		pSelection := document.Find("p")
-		return pSelection.FilterFunction(func(i int, s *goquery.Selection) bool {
-			return s.Parent().Is("main")
-		}).First().Text()
+		return strings.TrimSpace(mainSelection.Find("p").First().Text())
 	} else {
-		return ""
+		return strings.TrimSpace(document.Find("p").First().Text())
 	}
 }
 
@@ -111,4 +116,33 @@ func getImagesFromHTML(htmlBody string, baseURL *url.URL) ([]string, error) {
 	})
 
 	return imageURLs, nil
+}
+
+func extractPageData(html, pageURL string) PageData {
+	page := PageData{
+		URL:            pageURL,
+		Heading:        "",
+		FirstParagraph: "",
+		OutgoingLinks:  nil,
+		ImageURLs:      nil,
+	}
+
+	parsedURL, err := url.Parse(pageURL)
+
+	if err != nil {
+		return page
+	}
+
+	page.Heading = getHeadingFromHTML(html)
+	page.FirstParagraph = getFirstParagraphFromHTML(html)
+
+	if anchorLinks, err := getURLsFromHTML(html, parsedURL); err == nil {
+		page.OutgoingLinks = anchorLinks
+	}
+
+	if imageLinks, err := getImagesFromHTML(html, parsedURL); err == nil {
+		page.ImageURLs = imageLinks
+	}
+
+	return page
 }
