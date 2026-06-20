@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"github.com/shashanksapre/web-scraper-go/internal"
 )
 
 func main() {
@@ -19,4 +21,12 @@ func main() {
 	}
 
 	fmt.Printf("starting crawl of: %s\n", argsWithoutProg[0])
+
+	html, err := internal.GetHTML(argsWithoutProg[0])
+
+	if err != nil {
+		fmt.Printf("Error: %v", err)
+	}
+
+	println(html)
 }

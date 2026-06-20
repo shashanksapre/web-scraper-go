@@ -1,6 +1,9 @@
 package internal
 
 import (
+	"errors"
+	"io"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -145,4 +148,36 @@ func extractPageData(html, pageURL string) PageData {
 	}
 
 	return page
+}
+
+func GetHTML(rawURL string) (string, error) {
+	req, err := http.NewRequest("GET", rawURL, nil)
+
+	if err != nil {
+		return "", err
+	}
+
+	req.Header.Set("User-Agent", "BootCrawler/1.0")
+	client := http.Client{}
+	res, err := client.Do(req)
+
+	if err != nil {
+		return "", err
+	}
+
+	if res.StatusCode != 200 {
+		return "", errors.New("Non-success status code received")
+	}
+
+	if res.Header.Get("content-type") != "text/html" {
+		return "", errors.New("Non-html content received")
+	}
+
+	data, err := io.ReadAll(res.Body)
+
+	if err != nil {
+		return "", err
+	}
+
+	return string(data), nil
 }
