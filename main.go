@@ -25,7 +25,7 @@ func showUsage() {
 }
 
 func main() {
-	setLogging(true)
+	setLogging(false)
 
 	argsWithoutProg := os.Args[1:]
 
@@ -83,5 +83,11 @@ func main() {
 		log.Printf("%s: %s\n", key, value.Heading)
 	}
 
-	fmt.Printf("finished crawling. %d pages\n", len(crawler.Pages))
+	fmt.Printf("finished crawling %d pages. Generating report...\n", len(crawler.Pages))
+
+	err = internal.WriteJSONReport(crawler.Pages, "report.json")
+
+	if err != nil {
+		fmt.Printf("Error generating reports. %v\n", err)
+	}
 }
